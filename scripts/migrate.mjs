@@ -6,7 +6,6 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const engine = path.join(repoRoot, "scripts", "migrate-to-pinni.mjs");
 const pinniBin = path.join(repoRoot, "packages", "cli", "bin", "pinni.js");
 
 function usage() {
@@ -43,11 +42,13 @@ function parseArgs(argv) {
 
 function ensureBuilt() {
   const ready = fs.existsSync(path.join(repoRoot, "packages", "core", "dist", "index.js"))
-    && fs.existsSync(path.join(repoRoot, "packages", "cli", "dist", "templates.js"));
+    && fs.existsSync(path.join(repoRoot, "packages", "cli", "dist", "migration.js"));
   if (ready) return;
-  console.log("检测到尚未构建 Pinni，正在自动执行 pnpm build ...");
-  const cmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-  const built = spawnSync(cmd, ["build"], { cwd: repoRoot, stdio: "inherit", windowsHide: true });
+  console.error("检测到尚未构建 Pinni，正在自动执行 pnpm build ...");
+  const pnpm = process.env.npm_execpath;
+  const built = spawnSync(pnpm ? process.execPath : "pnpm", pnpm ? [pnpm, "build"] : ["build"], {
+    cwd: repoRoot, stdio: ["ignore", 2, 2], windowsHide: true, shell: !pnpm && process.platform === "win32",
+  });
   if (built.status !== 0) throw new Error("pnpm build 失败，请先在本仓库排查构建错误。");
 }
 
@@ -71,21 +72,11 @@ try {
   }
   ensureBuilt();
   const targetRoot = fs.realpathSync(opts.target);
-  const run = spawnSync(process.execPath, [engine, targetRoot, opts.mode], {
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  if (run.status !== 0) {
-    if (run.stderr) console.error(run.stderr.trimEnd());
-    else if (run.stdout) console.error(run.stdout.trimEnd());
-    process.exit(run.status ?? 1);
-  }
+  const { migrateDirectory } = await import("../packages/cli/dist/migration.js");
+  const data = migrateDirectory(targetRoot, opts.mode === "--apply", opts.user);
   if (opts.asJson) {
-    process.stdout.write(run.stdout);
-    process.exit(0);
-  }
-  const data = JSON.parse(run.stdout);
-  if (opts.mode === "--dry-run") {
+    console.log(JSON.stringify(data, null, 2));
+  } else if (opts.mode === "--dry-run") {
     console.log(`迁移预览：${targetRoot}`);
     console.log(`检测到旧目录：${data.source}`);
     console.log("计划移动：");
@@ -98,10 +89,17 @@ try {
       const tag = change.after === null ? "清理" : change.before === null ? "新增" : "更新";
       console.log(`  - [${tag}] ${change.path}`);
     }
-    console.log(`\n确认无误后执行：\n  pnpm migrate "${targetRoot}" --apply`);
-    process.exit(0);
+    if (data.blockers.length) console.log(data.blockers.join("\n"), "\n请运行 pinni init --text 查看整理指引。");
+    else console.log(`\n确认无误后执行：\n  pnpm migrate "${targetRoot}" --apply`);
+  } else {
+    reportApplied(data, opts, targetRoot);
   }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+}
 
+function reportApplied(data, opts, targetRoot) {
   console.log(`迁移完成：${targetRoot}`);
   console.log(`事务 ID：${data.transaction}`);
   console.log("已移动：");
@@ -109,11 +107,6 @@ try {
   console.log(`已更新文件（${data.changed.length} 项）：${data.changed.join("、")}`);
 
   if (opts.user) {
-    const reg = spawnSync(process.execPath, [pinniBin, "--root", targetRoot, "init", "-u", opts.user, "--text"], {
-      encoding: "utf8",
-      windowsHide: true,
-    });
-    if (reg.status !== 0) throw new Error(`登记用户失败：${(reg.stderr || reg.stdout).trim()}`);
     console.log(`\n已登记本机用户：${opts.user}`);
   }
 
@@ -122,7 +115,8 @@ try {
     windowsHide: true,
   });
   console.log("\n=== 迁移后状态检查 ===");
-  process.stdout.write(status.stdout || status.stderr);
+  if (status.status !== 0) throw new Error(`迁移后的状态检查失败：${status.error ?? status.stderr ?? status.stdout}`);
+  process.stdout.write(status.stdout);
 
   const residue = listLegacyResidue(targetRoot);
   if (residue.length) {
@@ -130,7 +124,4 @@ try {
     for (const item of residue) console.log(`  - ${item}`);
   }
   console.log("\n下一步：在目标项目检查 git status / git diff，确认无误后再提交。");
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
 }

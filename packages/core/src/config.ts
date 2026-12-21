@@ -7,7 +7,7 @@ export function readConfig(root: string): JsonObject | null {
   if (text === null) return null;
   const config = object(parse(text));
   if (config.product !== "pinni") {
-    throw new LiteError("INVALID_CONFIG", "配置 product 必须为 pinni。旧 .tll 或 .trellis 项目请使用 Pinni 源码仓库中的 scripts/migrate-to-pinni.mjs 迁移。");
+    throw new LiteError("INVALID_CONFIG", "配置 product 必须为 pinni。先核对 .pinni 的来源和迁移记录。旧 .tll 或 .trellis 项目在原目录名下运行 pinni init 预览迁移。");
   }
   return config;
 }

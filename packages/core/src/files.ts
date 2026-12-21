@@ -113,24 +113,29 @@ export function localIgnore(text: string): string {
 
 export function withLock<T>(root: string, name: string, action: () => T): T {
   const key = `.pinni/.local/locks/${safeName(name)}.lock`;
-  const target = filePath(root, key);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  let descriptor: number;
-  try {
-    descriptor = fs.openSync(target, "wx", 0o600);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new LiteError("LOCKED", `${key}: another writer or interrupted process; inspect before removing the lock`);
-    throw error;
-  }
-  try {
-    fs.writeFileSync(descriptor, json({ pid: process.pid, at: new Date().toISOString() }));
+  return withFileLock(root, () => key, () => {
     const ignoreKey = ".pinni/.gitignore";
     const ignored = readText(root, ignoreKey) ?? "";
     const desired = localIgnore(ignored);
     if (desired !== ignored) writeAtomic(root, ignoreKey, desired);
     return action();
+  });
+}
+
+/** 初始化和恢复由事务维护忽略规则。目录迁移时锁随目录一起移动。 */
+export function withFileLock<T>(root: string, location: () => string, action: () => T): T {
+  const key = location();
+  const target = filePath(root, key);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  try {
+    fs.writeFileSync(target, json({ pid: process.pid, at: new Date().toISOString() }), { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new LiteError("LOCKED", `${key}: another writer or interrupted process; inspect before removing the lock`);
+    throw error;
+  }
+  try {
+    return action();
   } finally {
-    fs.closeSync(descriptor);
-    fs.unlinkSync(target);
+    fs.unlinkSync(filePath(root, location()));
   }
 }

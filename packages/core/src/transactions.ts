@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
-import { filePath, json, readText, relativeKey, safeName, withLock, writeAtomic } from "./files.js";
+import { filePath, json, readText, relativeKey, safeName, withFileLock, writeAtomic } from "./files.js";
 import { LiteError, object } from "./model.js";
 
 export interface Change {
@@ -44,15 +44,25 @@ function applyChanges(root: string, changes: Change[]): void {
 /** 调用方持有业务锁；完整 before/after 日志先落盘，恢复不覆盖后续编辑。 */
 export function transact(root: string, changes: Change[]): Transaction {
   validateChanges(root, changes, false);
-  const tx: Transaction = { schemaVersion: 1, id: randomUUID(), state: "pending", changes };
-  const key = `.pinni/.local/transactions/${tx.id}.json`;
-  writeAtomic(root, key, json(tx));
+  const tx = stageTransaction(root, changes);
+  return completeTransaction(root, tx);
+}
+
+/** @internal 迁移时先把目标路径的日志存入即将改名的源目录。 */
+export function stageTransaction(root: string, changes: Change[], directory = ".pinni", id = randomUUID()): Transaction {
+  const tx: Transaction = { schemaVersion: 1, id, state: "pending", changes };
+  writeAtomic(root, `${directory}/.local/transactions/${id}.json`, json(tx));
+  return tx;
+}
+
+/** @internal 调用方持有写锁。 */
+export function completeTransaction(root: string, tx: Transaction): Transaction {
   try {
-    applyChanges(root, changes);
+    applyChanges(root, tx.changes);
     tx.state = "applied";
-    writeAtomic(root, key, json(tx));
+    writeAtomic(root, `.pinni/.local/transactions/${tx.id}.json`, json(tx));
   } catch (error) {
-    throw new LiteError("TRANSACTION_PENDING", `Transaction ${tx.id} needs recovery: ${String(error)}`);
+    throw new LiteError("TRANSACTION_PENDING", `请核对后执行 pinni recover ${tx.id}：${String(error)}`, { transaction: tx.id });
   }
   return tx;
 }
@@ -70,7 +80,7 @@ export function readTransaction(root: string, id: string): Transaction {
 }
 
 export function recover(root: string, id: string, rollback = false): Transaction {
-  return withLock(root, "project", () => {
+  return withFileLock(root, () => ".pinni/.local/locks/project.lock", () => {
     const tx = readTransaction(root, id);
     if (tx.state === "rolled-back") return tx;
     const changes = rollback ? tx.changes.map((item) => ({ ...item, before: item.after, after: item.before })) : tx.changes;

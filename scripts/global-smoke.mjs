@@ -94,6 +94,20 @@ function useProject(version) {
   try {
     assert.equal(pinni(["--version"]), version);
     assert.match(pinni(["--help"]), /task/);
+    const legacy = path.join(project, "legacy");
+    fs.mkdirSync(path.join(legacy, ".tll"), { recursive: true });
+    fs.writeFileSync(path.join(legacy, "AGENTS.md"), "<!-- TLL:START -->\n禁止推送。\n<!-- TLL:END -->");
+    const start = ["--root", "legacy", "init", "-u", "smoke"];
+    const preview = cli(...start, "--dry-run");
+    assert.equal(preview.proposalRequired, true);
+    const input = JSON.stringify({ baseRevision: preview.revision, agents: "禁止推送。", decisions: ["保留推送限制"] });
+    const proposal = [...start, "--proposal", "-"];
+    const review = JSON.parse(pinni(proposal, { input }));
+    assert(review.canApply);
+    assert(!fs.existsSync(path.join(legacy, ".pinni")));
+    assert(JSON.parse(pinni([...proposal, "--apply", "--expect", review.revision], { input })).applied);
+    assert.match(read(path.join(legacy, "AGENTS.md")), /^禁止推送。\n<!-- PINNI:START -->/);
+    assert.deepEqual(cli(...start).changed, []);
     assert.equal(cli("init").user, "本地 用户");
     const status = cli("status");
     assert.equal(status.initialized, true);
@@ -206,7 +220,7 @@ try {
   assert.match(notices, /yaml .*ISC/);
   assert.match(manage("install"), /无需重复安装/);
   useProject(meta().version);
-  console.log("✓ 首次安装、路径、同名命令、安装锁、跨目录调用、源码隔离与任务生命周期");
+  console.log("✓ 首次安装、路径、同名命令、安装锁、跨目录调用、移走源码后 TLL 整理迁移与任务生命周期");
   upgrade(initial);
   console.log("✓ 快进、同版本升级、网络和分支异常、构建失败重试与注册后回退");
 

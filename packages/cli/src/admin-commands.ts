@@ -2,22 +2,27 @@ import fs from "node:fs";
 import { Command } from "commander";
 import { createSession, entries, LiteError, listSessions, listTasks, nativeAdvice, readConfig, readLocalUser, readText, readTransaction, recover, requiredText, type JsonObject } from "@pinni/core";
 import { grantPolicy, readPolicy, revokePolicy } from "./policy.js";
-import { actor, defaultUser, inputFile, runtime, wrap, writable } from "./runtime.js";
+import { actor, inputFile, runtime, wrap, writable } from "./runtime.js";
 import { git } from "./git.js";
 import { COLLABORATION_GUIDE, hookOutput, platformReport } from "./platforms.js";
-import { install, planInstall, readManifest } from "./templates.js";
+import { planInstall, readManifest } from "./templates.js";
+import { initialize } from "./migration.js";
 
 export function adminCommands(program: Command): void {
   for (const name of ["init", "update"]) {
     const command = program.command(name).option("--platforms <ids>", "Comma-separated platform IDs").option("--hooks", "Install opt-in session-start hooks")
       .option("--root-gitignore", "维护根 .gitignore 中的 PINNI 区块")
-      .option("--no-root-gitignore", "停止维护根 .gitignore，保留现有内容").option("--dry-run");
-    if (name === "init") command.option("-u, --user <name>", "Register local user (default: existing registration, then Git user.name)");
+      .option("--no-root-gitignore", "停止维护根 .gitignore，保留现有内容").option("--dry-run", "只读预览，不写入");
+    if (name === "init") command.description("初始化项目；检测到旧框架或旧指令时先预览，使用 --text 查看整理指引")
+      .option("-u, --user <name>", "登记本机用户（默认已登记姓名或 Git user.name）")
+      .option("--proposal <file>", "预览整理方案 JSON；- 从标准输入读取")
+      .option("--apply", "确认已停止旧写入者，应用已审阅的迁移")
+      .option("--expect <revision>", "与 --apply 同用，指定最终预览版本");
+    else command.description("更新 Pinni 模板；旧项目请先运行 pinni init");
     command.action((options) => wrap(program, () => {
-      const env = runtime(program);
-      if (!options.dryRun) writable(env);
-      const user = name === "init" ? requiredText(options.user ?? defaultUser(env.root), "--user").trim() : undefined;
-      return install(env.root, { platforms: options.platforms?.split(","), hooks: options.hooks, dryRun: options.dryRun, rootGitignore: options.rootGitignore, user });
+      const result = initialize(runtime(program), name, { ...options, platforms: options.platforms?.split(",") });
+      if (result.status === "INIT_REVIEW_REQUIRED" && !options.dryRun && !options.proposal) process.exitCode = 2;
+      return result;
     }));
   }
   program.command("platforms").action(() => wrap(program, platformReport));

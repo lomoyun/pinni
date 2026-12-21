@@ -23,7 +23,8 @@ try {
     const report = JSON.parse(node([pnpm, "pack", "--json", "--pack-destination", temp], path.join(root, "packages", name)));
     assert(report.files.some((file) => file.path === "LICENSE"));
     assert(report.files.some((file) => file.path === "COPYRIGHT"));
-    assert(!report.files.some((file) => file.path.endsWith(".py") || /migrate-to-pinni|dist\/(?:migration|namespace)\./.test(file.path) || /(?:channel|mem|subagent)\//.test(file.path)));
+    assert(report.files.some((file) => file.path === "dist/migration.js"));
+    assert(!report.files.some((file) => /\.(?:py|ps1)$|migrate-to-pinni|dist\/namespace\.|(?:^|\/)(?:scripts|\.pinni|\.trellis|\.tll|channel|mem|subagent)\//.test(file.path)));
     packed.push(report);
   }
   const app = path.join(temp, "app");
@@ -37,6 +38,17 @@ try {
   node([pnpm, "add", "--prefer-offline", "--prod", "--ignore-scripts", ...tarballs], app);
   const installed = path.join(app, "node_modules/@pinni/cli");
   const bin = path.join(installed, "bin/pinni.js");
+  const legacy = path.join(temp, "legacy");
+  fs.mkdirSync(path.join(legacy, ".trellis/tasks/old"), { recursive: true });
+  fs.writeFileSync(path.join(legacy, ".trellis/tasks/old/task.json"), JSON.stringify({ title: "Old", status: "completed", custom: 0 }));
+  const migrate = (...args) => JSON.parse(node([bin, "--root", legacy, "init", "-u", "smoke", ...args], app));
+  const plan = migrate("--dry-run");
+  assert.equal(plan.status, "INIT_REVIEW_REQUIRED");
+  assert(!fs.existsSync(path.join(legacy, ".pinni")));
+  assert(migrate("--apply", "--expect", plan.revision).applied);
+  const oldTask = JSON.parse(node([bin, "--root", legacy, "task", "show", "old"], app));
+  assert.equal(oldTask.meta.custom, 0);
+  assert.equal(oldTask.meta.status, "done");
   const run = (...args) => JSON.parse(node([bin, "--root", project, ...args], app));
   const init = run("init", "-u", "smoke");
   assert.equal(init.user, "smoke");
@@ -136,7 +148,7 @@ try {
   assert.equal(manifest.dependencies["@pinni/core"], "0.1.0");
   console.log(JSON.stringify({ status: "passed", installMode: "prefer-offline", privateCoreOverride: true, sharedFiles,
     entryBytes: Buffer.byteLength(rules), startReceiptBytes: Buffer.byteLength(receipt),
-    nativeDelegationGuidance: true, customIgnorePreserved: true, packed: packed.map((item) => ({ name: item.name, files: item.files.length })) }, null, 2));
+    nativeDelegationGuidance: true, customIgnorePreserved: true, trellisMigrated: true, packed: packed.map((item) => ({ name: item.name, files: item.files.length })) }, null, 2));
 } finally {
   await fs.promises.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

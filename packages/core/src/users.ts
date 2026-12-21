@@ -3,8 +3,8 @@ import { LiteError, object, requiredText } from "./model.js";
 
 const USER_FILE = ".pinni/.local/user.json";
 
-export function readLocalUser(root: string): string | undefined {
-  const text = readText(root, USER_FILE);
+export function readLocalUser(root: string, directory = ".pinni"): string | undefined {
+  const text = readText(root, `${directory}/.local/user.json`);
   if (text === null) return undefined;
   const data = object(JSON.parse(text));
   if (data.schemaVersion !== 1) throw new LiteError("INVALID_USER", "Unknown local user version; register with pinni init -u <name>");

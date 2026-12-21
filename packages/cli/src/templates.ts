@@ -1,4 +1,4 @@
-import { changesFor, hash, json, LiteError, localIgnore, localUserFiles, normalize, object, readConfig, readText, transact, withLock, type Change, type JsonObject } from "@pinni/core";
+import { checkWriteParents, hash, json, LiteError, localIgnore, localUserFiles, normalize, object, projectSource, readConfig, readText, transact, withFileLock, type Change, type JsonObject } from "@pinni/core";
 import { ENTRY, HOOK_PLATFORMS, PLATFORMS, hookConfig } from "./platforms.js";
 
 const MANIFEST = ".pinni/.pinni-templates.json";
@@ -90,9 +90,15 @@ function mergeHooks(read: Reader, platform: string): { path: string; text: strin
   return { path: config.path, text: json(data) };
 }
 
-interface InstallOptions { platforms?: string[]; hooks?: boolean; user?: string; rootGitignore?: boolean; dryRun?: boolean }
+export interface InstallOptions { platforms?: string[]; hooks?: boolean; user?: string; rootGitignore?: boolean; dryRun?: boolean }
 
-export function planInstall(root: string, options: InstallOptions = {}, read: Reader = (key) => readText(root, key)): InstallPlan {
+export function planInstall(root: string, options: InstallOptions = {}, load: Reader = (key) => readText(root, key)): InstallPlan {
+  // 合并内容与事务 before 必须来自同一次读取。
+  const originals = new Map<string, string | null>();
+  const read: Reader = (key) => {
+    if (!originals.has(key)) originals.set(key, load(key));
+    return originals.get(key) ?? null;
+  };
   const manifest = readManifest(read);
   const platforms = [...new Set([...manifest.platforms, ...(options.platforms ?? [])])];
   for (const item of platforms) if (!PLATFORMS.some((id) => id === item)) throw new LiteError("INVALID_PLATFORM", item);
@@ -120,7 +126,10 @@ export function planInstall(root: string, options: InstallOptions = {}, read: Re
   if (options.hooks) manifest.hooks = [...new Set([...manifest.hooks, ...platforms.filter((item) => HOOK_PLATFORMS.includes(item))])];
   desired[MANIFEST] = json(manifest);
   if (options.user !== undefined) Object.assign(desired, localUserFiles(options.user));
-  plan.changes.push(...changesFor(root, desired));
+  for (const [path, after] of Object.entries(desired)) {
+    const before = read(path);
+    if (before !== after) plan.changes.push({ path, before, after });
+  }
   return plan;
 }
 
@@ -145,10 +154,12 @@ function addPlatform(read: Reader, platform: string, state: { desired: Record<st
 
 export function install(root: string, options: InstallOptions = {}): JsonObject {
   readConfig(root);
-  if (options.dryRun) return { schemaVersion: 1, ...planInstall(root, options) };
-  return withLock(root, "project", () => {
-    const plan = planInstall(root, options);
-    if (plan.conflicts.length) throw new LiteError("TEMPLATE_CONFLICT", plan.conflicts.join("\n"));
+  const plan = planInstall(root, options);
+  for (const item of plan.changes) checkWriteParents(root, item.path);
+  if (options.dryRun) return { schemaVersion: 1, ...plan };
+  if (plan.conflicts.length) throw new LiteError("TEMPLATE_CONFLICT", plan.conflicts.join("\n"));
+  return withFileLock(root, () => ".pinni/.local/locks/project.lock", () => {
+    if (projectSource(root, true)) throw new LiteError("CONFLICT", "请先运行 pinni init 预览迁移");
     const tx = transact(root, plan.changes);
     return { schemaVersion: 1, changed: plan.changes.map((item) => item.path), warnings: plan.warnings, transaction: tx.id, ...(options.user === undefined ? {} : { user: options.user }) };
   });

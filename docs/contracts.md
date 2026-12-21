@@ -302,19 +302,50 @@ receipt; unrelated staged work still prevents commit.
 
 ## Migration and updates
 
-If the config product is not `pinni`, `INVALID_CONFIG` points to the migration
-script. Only the source checkout contains scripts/migrate-to-pinni.mjs. Stop old
-writers first. Preview is read-only. Apply refuses collisions, links, old
-locks, incomplete transactions and conflicting plans. Directory rename is
-separate from the recoverable content transaction. Old transaction logs move
-to local backup; old grants cannot authorize Pinni commits. Preserve original
-trace bytes and paths, attachments and unknown task metadata. Current document
-revisions change with their paths. Configuration is backed up under history.
-Migration recognizes standalone `tll hook` and `trellis-lite hook` commands,
-keeps unrelated hooks, and rejects mixed commands, unverified managed blocks,
-file-valued parent paths, duplicate targets and conflicting custom rules before
-renaming. Remove a legacy block manually only after saving any custom text
-outside the markers. The CLI does not ship migration code.
+The source CLI, installed packages and single-file CLI share one migration
+engine. They ship no maintenance entry scripts, legacy Python runtime or
+project data. Core owns conversion, paths, locks and transactions; CLI owns
+detection, managed templates, proposal input and presentation. No model call
+or agent subprocess is involved. See [migration examples](migration.md).
+
+Before registration or locking, init and update check for competing directories,
+links, legacy instructions, locks and pending transactions. An existing
+`.pinni/config.yaml` with a different product fails with `INVALID_CONFIG`.
+Ordinary init retains its success receipt. A single `.trellis` or `.tll`
+directory or active legacy instructions yield a read-only init review. Update
+refuses this state. A bare init review exits 2; explicit preview (`--dry-run`
+or `--proposal`) exits 0. Both return `status: "INIT_REVIEW_REQUIRED"`,
+`applied: false`, evidence, moves, before/after changes, blockers, canApply,
+agentInstructions and revision. Errors exit 1. Preview never acquires a lock.
+
+An optional file or stdin proposal contains only baseRevision, agents (entire
+custom body), optional project and specs (full Markdown by relative path under
+`.pinni/spec/`), decisions and optional questions. Pinni owns the managed block.
+Require a proposal for edited or unverified legacy AGENTS blocks and unmarked
+workflow directives. The current agent and user judge semantic preservation
+against the actual before/after files. Malformed, nested or repeated markers,
+unverified CLAUDE blocks, custom Cursor conflicts, mixed hooks, conflicting
+plans, duplicate targets and invalid parents block migration. Only verified
+runtime files are removed. Separate `tll hook` and `trellis-lite hook` commands
+can be detached without removing unrelated hooks.
+
+Stop old writers before applying. Init requires `--apply --expect <revision>`.
+The revision binds the root, source inventory and contents, relevant external
+files, registration and template options, proposal and final changes. Replan
+under the source lock; mismatches require a new preview. The source-only
+compatibility scripts retain explicit one-shot `--apply` with a locked recheck
+and no implicit registration. Preserve unknown metadata, original Trace bytes
+and snapshot paths, PRDs, plans and attachments. Current document revisions
+change with their paths. Preserve custom config under history and turn off
+automatic commits. Old transaction and policy directories move to isolated
+local backups. Back up affected rules and knowledge before rewriting them.
+
+The directory journal (`.local/pinni-migration.json`) lists moves and the
+content transaction ID. Stage the pending transaction before renaming the
+source to `.pinni`. After rename, `recover` can resume or roll back content
+only, without implicitly modifying ignore rules or reversing directory moves.
+If interrupted before rename or rolled back after rename, reconcile the
+directory journal manually before retrying. Never overwrite subsequent edits.
 
 Template updates protect edited blocks and retain external rules. Explicit
 `--root-gitignore` or `--no-root-gitignore` takes precedence over the manifest's

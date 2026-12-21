@@ -1,6 +1,6 @@
 export * from "./model.js";
 export * from "./files.js";
-export * from "./transactions.js";
+export { changesFor, readTransaction, recover, transact, type Change, type Transaction } from "./transactions.js";
 export * from "./tasks.js";
 export * from "./trace.js";
 export * from "./sessions.js";
@@ -9,3 +9,4 @@ export * from "./native.js";
 export * from "./knowledge.js";
 export * from "./config.js";
 export * from "./users.js";
+export * from "./migration.js";

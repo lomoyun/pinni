@@ -120,13 +120,13 @@ it("shows the stale reason, successor and recovery command without printing shif
   expect(run(["read", ref, "--text"]).output).toMatch(/提示：.*docs\/missing.md/);
 });
 
-it("keeps INVALID_CONFIG and points legacy projects to the source migration script", () => {
+it("keeps INVALID_CONFIG and points legacy projects to init", () => {
   writeAtomic(root, ".pinni/config.yaml", "product: tll\n");
   const result = run(["update", "--dry-run"]);
   expect(result.status).toBe(1);
   expect(result.data).toMatchObject({
     schemaVersion: 1,
-    error: { code: "INVALID_CONFIG", message: expect.stringContaining("scripts/migrate-to-pinni.mjs") },
+    error: { code: "INVALID_CONFIG", message: expect.stringContaining("pinni init") },
   });
 });
 

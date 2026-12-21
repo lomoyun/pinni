@@ -28,8 +28,8 @@ export function actor(env: Runtime): string {
   return env.actor ?? (env.session !== undefined ? session(env).actor.human : defaultUser(env.root));
 }
 
-export function defaultUser(root: string): string {
-  const registered = readLocalUser(root);
+export function defaultUser(root: string, directory?: string): string {
+  const registered = readLocalUser(root, directory);
   if (registered !== undefined) return registered;
   try { return requiredText(git(root, ["config", "user.name"]), "Git user.name").trim(); }
   catch { throw new LiteError("USER_REQUIRED", "Set a user with pinni init -u <name> or configure git config user.name"); }

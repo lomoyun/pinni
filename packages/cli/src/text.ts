@@ -44,6 +44,26 @@ export function formatText(data: JsonObject): string {
     return `错误 ${error.code}：${error.message}` + (error.currentRevision ? `\n当前版本：${error.currentRevision}` : "");
   }
   if (data.topic) return String(data.content);
+  if (data.status === "INIT_REVIEW_REQUIRED") {
+    const evidence = object(data.evidence);
+    lines.push("迁移预览 · INIT_REVIEW_REQUIRED（未写入）", data.source ? `检测到旧目录：${data.source}` : "检测到旧工作流指令",
+      ...rows(data.moves).map((item) => `移动：${item.from} → ${item.to}`),
+      ...rows(evidence.blocks).map((item) => `旧区块：${item.path}:${item.line}` + (rows(data.changes).some((edit) => edit.path === item.path) ? "" : "\n" + String(item.text))),
+      ...rows(evidence.directives).map((item) => `旧指令：${item.path}:${item.line}  ${item.text}`));
+    for (const item of rows(data.changes)) {
+      const key = String(item.path);
+      lines.push(`\n[${item.after === null ? "清理" : item.before === null ? "新增" : "更新"}] ${key}`);
+      if (key.startsWith(".pinni/.local/backups/")) continue;
+      if (item.before !== null) lines.push("原文：", String(item.before));
+      if (item.after !== null) lines.push("拟写入：", String(item.after));
+    }
+    for (const note of data.decisions as string[]) lines.push("整理去向：" + note);
+    for (const note of data.questions as string[]) lines.push("待确认：" + note);
+    for (const note of data.warnings as string[]) lines.push("提示：" + note);
+    for (const note of data.blockers as string[]) lines.push("需处理：" + note);
+    lines.push(`\n预览版本：${data.revision}`, String(data.next), "\n可复制给当前 Coding Agent：", String(data.agentInstructions));
+    return lines.join("\n");
+  }
   if (data.activeTasks) {
     const yesNo = (value: unknown): string => value === null ? "无法确认" : value ? "是" : "否";
     lines.push(`已初始化：${yesNo(data.initialized)}`, `登记用户：${data.user ?? "未登记"}`,
@@ -113,6 +133,7 @@ export function formatText(data: JsonObject): string {
     if (data.incomplete) lines.push("检索结果或后继信息可能不完整，请查看提示。");
   } else if (data.changed || data.changes) {
     lines.push(data.changed ? `已更新：${show(data.changed)}` : `预览：${show(rows(data.changes).map((item) => item.path))}`);
+    if (data.applied) lines.push(`迁移完成，事务：${data.transaction}。运行 pinni status --text 检查项目。`);
     if (data.user) lines.push(`登记用户：${data.user}`);
     for (const conflict of (data.conflicts ?? []) as string[]) lines.push(`冲突：${conflict}`);
   } else if ("policy" in data) lines.push(`提交授权：${show(data.policy)}`);
