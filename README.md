@@ -1,78 +1,105 @@
-# Pinni · 小图钉
+# Pinni（小图钉）
 
-> **简单的事直接做，重要的事钉下来，独立的事按难度派发，关键的结果单独验。**
+一个轻量的 AI 编程协作工具。
 
-Pinni 是我从 [Trellis](https://github.com/mindfold-ai/trellis) 拉取源码后，经历 `tll-lite` 再进一步重构简化、独立维护的轻量级 AI 编程协作工具（纯 TypeScript / Node.js 20+，零 Python，不新增第三方依赖，仅 `yaml` + `commander`）。
+最早是从 [Trellis](https://github.com/mindfold-ai/trellis) 拉下来改的，中间经历过一版 `tll-lite`，后来干脆把用不上的东西全砍掉、重写简化成现在这样。整个项目纯 TypeScript 写完，跑在 Node.js 20+ 上，去掉了 Python，第三方依赖也只留了 `yaml` 和 `commander`。
 
-原版基线、许可证与版权保留在 [UPSTREAM.md](UPSTREAM.md)、[LICENSE](LICENSE)、[COPYRIGHT](COPYRIGHT)。
+起名叫“小图钉”挺直白的：平时写代码该怎么干就怎么干，真遇到重要任务时，拿它把目标、边界和验收标准“钉”在仓库里。中途换窗口、换模型，或者过两天回头验收，上下文都不会散。
 
----
+上游基线、许可证和版权信息保留在 [UPSTREAM.md](UPSTREAM.md)、[LICENSE](LICENSE) 和 [COPYRIGHT](COPYRIGHT)。
 
-## 核心特性
+## 为什么折腾这个
 
-1. **精简中文入口，全工具说人话**：`AGENTS.md` 受管块控制在 ~2.1 KiB 内，不写死任何具体模型名，明确“先讲结论、再给依据、不堆套话”。
-2. **简单任务零流程负担**：只读查读、跑测试/构建、明确要求的 Git 操作、1~2 文件一次闭环的小微修改、以及纯沉淀规范都**免建 Task**；只有重要功能、跨模块/改契约、跨会话交接或需独立验收时才建 Task。
-3. **中立接力与独立验收（`--view verify`）**：
-   - `pinni context <id>`（默认 `execute` 视图）剥离前任 `platform/agent` 身份；
-   - `pinni context <id> --view verify` 代码级剔除 `Plan` 实现步骤和前任自由叙述 `summary`，只提供 `meta + PRD`（目标/边界/硬约束/验收标准）和客观核查线索；
-   - 按会话分别提取最新状态事件与最新含 `evidence` 的验证事件，避免 `done` 事件冲掉先前的验证证据。
-4. **本地零依赖知识检索（`recall` / `read`）**：扫描 `.pinni/spec/`、`.pinni/project.md`、根 `README*`、`docs/`、`doc/`，支持中英文词法与 CJK 2-gram、章节行号、内容哈希过期检测（`stale`）和 `superseded_by` 废弃规范追踪；`.pinni/spec/index.md` 存在时才按需注入上下文。
-5. **按需大任务多智能体编排（`pinni guide collaboration`）**：内置于 CLI（不向每个业务仓库复制协议文件）。主 Agent 默认专职思考、拆解、接口骨架与独立验收，按子任务难度动态指派**同级主力模型或次一级代码模型 + 低/中/高思考强度**，支持 2 次同类失败熔断接管。
-6. **低摩擦 CLI 与安全底线**：
-   - `pinni task start <id> --expect <rev>` 未传 `--session` 时自动新建隔离会话；后续同任务操作在仅有唯一绑定会话时自动续用（多窗口冲突立即报 `SESSION_AMBIGUOUS` 拦截）；
-   - `checkpoint` / `handoff` / `task finish` 支持 `--check` / `--unverified` / `--blocker` / `--next` / `--changed` 直接传参（免手写 JSON，同时保留 `--input`）；
-   - 默认输出确定性 `schemaVersion: 1` JSON，加 `--text` 输出简洁中文文本；
-   - `pinni init / update` 默认自动在项目根目录 `.gitignore` 维护 `# >>> PINNI:START/END <<<` 受管块（忽略 `.pinni/.local/`，不覆盖用户原有规则），同时保留 `.pinni/.gitignore` 双保险。
+用 AI 写代码久了，有几件事挺让人头疼：
 
----
+- **小改动也要走大流程**：明明就改两行配置、修个小 bug，非得先建任务写文档，纯属给自己添乱。
+- **换个会话就容易跑偏**：新开的窗口接手任务，要么摸不清现状，要么盲信上一个窗口留下的“自我感觉良好”的总结。
+- **验收不够客观**：让干活的人对着自己的步骤自查，经常看走眼；最好把实现过程藏起来，只对照最初的目标和真实代码来验。
+- **不想往每个项目里塞一堆提示词文件**：规则越写越长，占上下文不说，换个工具还得到处同步。
+
+Pinni 基本就是照着这几个痛点改出来的。
+
+## 平时怎么用，有哪些顺手的设计
+
+### 小事直接干，大事再建 Task
+
+问问题、看代码、跑测试、明确要做的 Git 操作、改一两个文件就能搞定的小修小补，或者单纯沉淀一条规范，都不用建 Task。只有正经的新功能、跨模块改造、动了接口或数据结构，或者需要交接、独立验收的活，才建个 Task 钉住。
+
+### 交接只留事实，验收不看过程
+
+- `pinni context <id>` 默认给的是执行视图，会把上任用的工具和身份信息抹掉，接手时只看客观事实，不顺着前任的套路往下滑。
+- `pinni context <id> --view verify` 是给独立验收用的，会把实现计划（Plan）和前任写的总结统统隐去，只留任务目标、硬约束、验收标准和客观核查线索，避免验收被带偏。
+- 每个会话的状态和实跑验证记录是分开提取的，不会因为最后标了个 `done` 就把前面跑过的测试结果冲掉。
+
+### 本地搜项目文档，不搭额外服务
+
+`pinni recall` 和 `pinni read` 会直接扫项目里的 `.pinni/spec/`、`.pinni/project.md`、`README` 和 `docs/`，中英文都能搜，顺带给出章节和行号。要是某篇文档后面被改过，或者标了废弃（`superseded_by`），读取时会提醒你内容可能过期了。
+
+### 大任务按需拆着做
+
+真遇到复杂、适合并行拆分的活，不用往每个业务仓库复制一堆协作协议，直接看 CLI 内置的 `pinni guide collaboration`。思路很朴素：主 Agent 专心想方案、拆任务、定接口和最后验收，具体的子活按难易派给合适档位的模型去干；同一类错连续卡两次，就直接收回来自己接手。
+
+### 少打扰，也不乱动你的仓库
+
+- 写进 `AGENTS.md` 的协作约定尽量短，不绑死具体模型名，核心要求就是先说结论、再给依据、好好说人话。
+- 命令行尽量省事：开任务不传 `--session` 会自动建一个隔离会话，后面接着操作只要当前任务只绑了一个会话就自动续用（多窗口撞车会直接报错拦住）；记检查点或收尾时可以直接传 `--check`、`--unverified`、`--blocker` 这些参数，不用手搓 JSON（`--input` 也保留着）。
+- 默认输出 JSON 方便程序和 Agent 读，自己看加上 `--text` 就是简洁的中文。
+- `pinni init` / `update` 会顺手在项目根目录的 `.gitignore` 里维护一小段忽略规则，把 `.pinni/.local/` 挡在 Git 外面，不会动你原有的规则；`.pinni/.gitignore` 里也会留一份兜底。
 
 ## 快速开始
 
-需要 Node.js ≥ 20、Git（开发安装需要 pnpm 10）。
+环境需要 **Node.js 20+** 和 **Git**（在本仓库开发构建需要 **pnpm 10**）。
 
 ```powershell
 pnpm install
 pnpm build
 pnpm pinni --help
 
-# 在目标项目初始化（默认生成 6 个共享文件，含根目录 .gitignore 受管块）
+# 初始化到目标项目（会生成共享配置，并在根目录 .gitignore 加上忽略块）
 node packages/cli/bin/pinni.js --root E:/your/project init -u lomoyun --platforms codex
 
-# 检查项目状态与 Git 忽略是否生效
+# 检查项目状态和 Git 忽略规则有没有生效
 pinni status --text
 ```
 
-### 日常任务流（极简 3 步）
+### 日常三步走
+
+遇到需要钉下来的任务，平时基本就这三步：
 
 ```powershell
-# 1. 新建任务（默认 quick 单文件 .pinni/tasks/<id>/task.md）
+# 1. 新建任务（默认生成单文件 .pinni/tasks/<id>/task.md）
 pinni task new "实现登录校验" --id login
 
-# 2. 启动任务（未传 --session 时自动创建全新隔离会话并绑定到 login）
+# 2. 开始干活（没传 --session 会自动建一个隔离会话并绑到 login）
 pinni task start login --expect <revision>
 
-# 3. 记录验证并结束（免手抄 --session、免手写 JSON 文件）
-pinni task finish login --expect <revision> \
-  --summary "完成登录校验与单测" \
-  --check "pnpm test: 18 passed" \
+# 3. 记下验证结果并收尾（不用手抄 --session，也不用写 JSON 文件）
+pinni task finish login --expect <revision> `
+  --summary "完成登录校验与单测" `
+  --check "pnpm test: 18 passed" `
   --unverified "未测生产网关"
 ```
 
-### 上下文视图、知识检索与编排指南
+### 常用辅助命令
 
 ```powershell
-pinni context login --text                   # 默认中立执行视图
-pinni context login --view verify --text     # 独立验收视图（隐去 Plan 与前任过程叙述）
-pinni context login --view full              # 人工审计视图
+# 看任务上下文
+pinni context login --text                   # 正常执行看这个
+pinni context login --view verify --text     # 独立验收看这个（隐去计划和前任自述）
+pinni context login --view full              # 人工查全量信息
 
-pinni recall "回调 幂等" --text              # 检索本地项目知识
-pinni read "<ref>" --text                    # 展开指定引用并检查是否过期
+# 查项目文档和规范
+pinni recall "回调 幂等" --text
+pinni read "<ref>" --text
 
-pinni guide collaboration --text             # 按需查看大型任务多智能体编排指南
-pinni session list --text                    # 查看本机会话与绑定任务
+# 大任务编排指南 & 查看本机会话
+pinni guide collaboration --text
+pinni session list --text
 ```
 
-### 自动提交授权（默认关闭，绝不自动 push）
+### 本地自动提交（默认关闭）
+
+Pinni 默认不会擅自帮你 `commit`，也**绝不会自动 `push`**。真需要在当前会话里允许它自动提交 `.pinni/` 记录时，可以手动开一下，用完随时关掉：
 
 ```powershell
 pinni --session <uuid> policy grant --scope records --duration session --ack allow-local-commits
@@ -80,20 +107,21 @@ pinni policy show
 pinni policy revoke
 ```
 
----
+## 旧项目迁移
 
-## 旧项目迁移（独立维护脚本）
-
-产品运行时不再内置历史迁移代码。需要将个人旧 `.tll/` 或 `.trellis/` 项目升级到 `.pinni/` 时，手动运行独立维护脚本：
+CLI 本身不再背历史迁移代码。手里还有以前用 `.tll/` 或 `.trellis/` 的老项目、想升级到 `.pinni/` 的话，单独跑一下迁移脚本就行：
 
 ```powershell
+# 先预览会改什么
 node scripts/migrate-to-pinni.mjs E:/your/project --dry-run
+
+# 确认没问题再动手
 node scripts/migrate-to-pinni.mjs E:/your/project --apply -u lomoyun
 ```
 
----
+## 开发与自检
 
-## 开发与验证
+改动后顺手跑一遍检查：
 
 ```powershell
 pnpm lint
@@ -101,3 +129,5 @@ pnpm typecheck
 pnpm test
 pnpm smoke:pack
 ```
+
+如果想看更细的存储格式、契约设计或平台适配说明，可以看 [docs/contracts.md](docs/contracts.md) 和 [docs/platforms.md](docs/platforms.md)。
