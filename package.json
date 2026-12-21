@@ -7,8 +7,15 @@
     "lint": "pnpm -r lint",
     "test": "pnpm build && pnpm -r test",
     "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "install:global": "node scripts/global.mjs install",
+    "update:global": "node scripts/global.mjs update",
+    "uninstall:global": "node scripts/global.mjs uninstall",
     "smoke:pack": "pnpm build && node scripts/pack-smoke.mjs",
+    "smoke:global": "node scripts/global-smoke.mjs",
     "migrate": "node scripts/migrate.mjs",
     "pinni": "node packages/cli/bin/pinni.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.3"
   }
 }

@@ -6,13 +6,54 @@ Pinni 是我基于开源项目 [Trellis](https://github.com/mindfold-ai/trellis)
 
 新窗口可以按任务 ID 找到原始需求、适用的业务规则和上次的检查结果。你不用翻找旧聊天，也不用把需求重新讲一遍。
 
-## 项目来源
+## 安装一次，在多个项目使用
 
-Trellis 开源后，我（[lomoyun](https://github.com/lomoyun)）从 [Trellis 0.6.16（`88f48344`）](https://github.com/mindfold-ai/trellis/commit/88f4834449da9b4f607ec05e322408a0aa66f2ce) 开始独立开发和维护 Pinni。它不是 Trellis 的官方版本。
+在 Windows、macOS 或 Linux 上准备 **Node.js 20+、pnpm 10、Git**。把 Pinni 源码和业务项目放在不同目录。在存放源码的位置执行：
 
-我保留了用项目文件管理规范和任务的思路，把重点放在**跨窗口接力、独立验收和历史追溯**上。日常小改动直接做，独立交付或需要交接的工作才建任务。怎么分析、怎么写代码、要不要分派给其他 Agent，交给你和所用的 AI 工具决定。
+```bash
+git clone -b main https://github.com/lomoyun/pinni.git
+cd pinni
+pnpm install:global
+```
 
-原项目的提交历史、版权声明和许可证均已保留。详见 [上游关系](UPSTREAM.md)、[COPYRIGHT](COPYRIGHT) 和 [LICENSE](LICENSE)。
+安装命令会按锁文件安装依赖、构建并验证独立 CLI，再把它注册到当前用户的 `pnpm bin -g` 目录。成功后，换到任意目录运行 `pinni --version` 或 `pinni --help`。
+
+CLI 和运行依赖打包在一个文件里。切换源码分支、移动源码或清理 `dist/` 不影响已安装版本。保留源码目录，方便以后升级和卸载。
+
+### 首次接入业务项目
+
+已有 `.trellis/` 或 `.tll/`？先看[迁移步骤](#从-trellis-迁移到-pinni)。新项目在**业务项目根目录**执行一次：
+
+```bash
+pinni init
+pinni status --text
+```
+
+`init` 默认使用 Git 的 `user.name`。未配置时用 `pinni init -u "你的名字"`。初始化会写入项目协作规则和 `.pinni/`，默认不安装 Hook、不开启自动提交。无需给业务项目添加 npm 依赖。
+
+### 日常使用、升级与卸载
+
+| 在哪里执行 | 命令 | 用途 |
+| --- | --- | --- |
+| 业务项目 | `pinni status --text` | 查看项目和进行中的任务 |
+| 业务项目 | `pinni context export-zero` | 按任务 ID 读取需求和进展 |
+| 业务项目 | `pinni update --dry-run` → `pinni update` | 预览、更新本项目协作模板 |
+| Pinni 源码目录 | `pnpm update:global` | 拉取 GitHub 最新源码，构建并替换全局工具 |
+| Pinni 源码目录 | `pnpm uninstall:global` | 离线移除本工具管理的全局文件 |
+
+日常使用不联网检查更新。**升级全局工具不会更新各项目模板**。升级要求源码位于干净的 `main` 分支、`origin` 指向 GitHub 的 `lomoyun/pinni`，且本地可以快进到 `origin/main`。即使版本号相同，新提交也会触发升级。升级前后的版本与提交可在命令输出中核对，当前安装信息保存在全局命令目录的 `.pinni-cli/install.json`。
+
+卸载保留业务项目的 `.pinni/`、`AGENTS.md`、历史任务和 Hook 配置，也保留旧版 `tll`。如果启用过 Hook，卸载后请在[对应宿主](docs/platforms.md)配置中移除失效的 `pinni hook` 引用。
+
+### 常见问题
+
+- **找不到命令或全局目录不可用**：运行 `pnpm bin -g` 核对目录与写权限。Windows 在用户环境变量 `Path` 中加入该目录；macOS / Linux 在 Shell 配置中将该目录加入 `PATH`。重新打开终端再安装。安装程序不会修改系统权限或 Shell 配置。
+- **同名命令或入口已修改**：Windows 用 `where.exe pinni`，macOS / Linux 用 `type -a pinni` 查来源。先备份并处理冲突，安装器不会覆盖外部命令或改过的启动脚本。若已装其他提交，请用 `pnpm update:global`。
+- **无法快进**：在源码目录用 `git status -sb` 和 `git remote -v` 检查分支、修改和来源。保留本地工作，处理差异后再升级，或另克隆一份官方 `main` 执行升级。
+- **升级失败**：下载、构建或候选验证失败时保留旧版；替换后的命令验证失败时自动回退。若源码已快进，无需退回源码，解决报错后重试 `pnpm update:global`。
+- **存在安装锁**：先确认没有其他安装、升级或卸载进程，再处理全局命令目录中残留的 `.pinni-cli.lock` 空目录。
+
+想先试用安装流程而不改动本机全局命令？在源码目录执行 `pnpm smoke:global`。它使用临时命令目录、测试项目和本地 Git 远端，验证安装、升级、回退与卸载。维护者也可手动运行[三平台测试](.github/workflows/global-smoke.yml)。
 
 ## 从 Trellis 迁移到 Pinni
 
@@ -29,10 +70,6 @@ Trellis 开源后，我（[lomoyun](https://github.com/lomoyun)）从 [Trellis 0
 AI 会用本仓库的 [迁移脚本](scripts/migrate.mjs) 将业务项目中的 `.trellis/`（或早期的 `.tll/`）迁到 `.pinni/`。如果已经有 `.pinni/`，先核对两边的内容，不要覆盖。
 
 **验收时**，让 AI 展示一条你熟悉的旧需求和对应的执行计划，确认项目规范、附件仍在，且 Git 已忽略 `.pinni/.local/`。旧的自动提交授权不会沿用。
-
-**新项目无需迁移。** 直接告诉 AI：「请用 Pinni 初始化当前项目，保留已有的团队规则，不安装 Hook，不开启自动提交。完成后告诉我如何在新窗口接手任务。」
-
-> 环境要求：Node.js 20+、pnpm 10 和 Git。依赖安装和构建在 Pinni 源码目录进行，业务项目不需要引入 Pinni 作为代码依赖。
 
 ## 平时怎么用
 
@@ -105,5 +142,13 @@ Pinni Core ─── 管理任务与会话、选择上下文、检索规则、�
 同一工作区可以直接接力。跨设备时，先通过 Git 同步需要共享的任务和规范，再让新窗口按任务 ID 接手。**提交和推送由你决定**，Pinni 默认关闭自动提交，不会自动推送。
 
 ---
+
+## 项目来源
+
+Trellis 开源后，我（[lomoyun](https://github.com/lomoyun)）从 [Trellis 0.6.16（`88f48344`）](https://github.com/mindfold-ai/trellis/commit/88f4834449da9b4f607ec05e322408a0aa66f2ce) 开始独立开发和维护 Pinni。它不是 Trellis 的官方版本。
+
+我保留了用项目文件管理规范和任务的思路，把重点放在**跨窗口接力、独立验收和历史追溯**上。日常小改动直接做，独立交付或需要交接的工作才建任务。怎么分析、怎么写代码、要不要分派给其他 Agent，交给你和所用的 AI 工具决定。
+
+原项目的提交历史、版权声明和许可证均已保留。详见 [上游关系](UPSTREAM.md)、[COPYRIGHT](COPYRIGHT) 和 [LICENSE](LICENSE)。
 
 进一步阅读：[存储与命令契约](docs/contracts.md) · [宿主与 Hook](docs/platforms.md) · [Next Lite 验收记录](docs/next-lite-verification.md)
