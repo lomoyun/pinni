@@ -21,9 +21,13 @@ it("keeps a short Chinese entry and loads collaboration guidance on demand", () 
   install(root, { platforms: ["codex"] });
   const entry = readText(root, "AGENTS.md") ?? "";
   expect(Buffer.byteLength(ENTRY)).toBeLessThanOrEqual(1800);
-  for (const rule of ["什么时候不用 Pinni", "什么时候建 Task", "--start --brief", "pinni task finish", "中立接力", "--view verify", "pinni guide collaboration", "禁止递归派发", "不主动 push"]) {
+  for (const rule of ["什么时候不用 Pinni", "什么时候建 Task", "--start --brief", "pinni task finish", "中立接力", "--view verify", "不主动 push"]) {
     expect(entry).toContain(rule);
   }
+  expect(entry).toContain("简单、范围集中或强耦合就自己做");
+  expect(entry).toContain("可并行、分头交付或需独立分析、验收时主动评估");
+  expect(entry).toContain("能提效、提质或减轻上下文负担才派发，派发前读 pinni guide collaboration --text");
+  expect(entry).toContain("子 Agent 禁改 .pinni/、禁止提交推送、禁止递归派发");
   expect(entry).not.toContain("六要素");
   expect(entry).toContain("next 仅供参考");
   expect(entry).toContain("PRD 单独写一行“规则：.pinni/spec/口径.md”");
